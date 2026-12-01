@@ -28,7 +28,8 @@ public class RssWriterTests
             Summary = new TextSyndicationContent("Summary text"),
         };
         item.Links.Add(new SyndicationLink(new Uri("https://example.com/item")));
-        item.PublishDate = new DateTimeOffset(2026, 10, 19, 0, 0, 0, TimeSpan.Zero);
+        // Stay inside MaxAgeDays. A fixed calendar date ages out of the merger and the file is written empty.
+        item.PublishDate = DateTimeOffset.UtcNow.AddDays(-1);
         item.Categories.Add(new SyndicationCategory("Source"));
         feed.Items.Add(item);
 

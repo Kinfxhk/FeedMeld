@@ -96,18 +96,30 @@ public sealed class FeedMerger
         if (summary.Length == 0 && item.Content is TextSyndicationContent tc && tc.Text is not null)
             summary = tc.Text;
 
-        var link = item.Links.FirstOrDefault(l => l.Uri is not null && l.RelationshipType is "alternate" or null or "")
-            ?? item.Links.FirstOrDefault();
-        var uri = link?.BaseUri?.IsAbsoluteUri == true ? link.GetAbsoluteUri() : link?.Uri;
-
         return new FeedEntry
         {
             Title = item.Title?.Text ?? string.Empty,
-            Link = uri?.ToString() ?? string.Empty,
+            Link = SelectLink(item)?.AbsoluteUri ?? string.Empty,
             Summary = summary,
             SourceTitle = sourceTitle,
             Date = ReadDate(() => item.PublishDate) ?? ReadDate(() => item.LastUpdatedTime),
         };
+    }
+
+    private static Uri? SelectLink(SyndicationItem item)
+    {
+        Uri? fallback = null;
+        foreach (var link in item.Links)
+        {
+            var uri = link.Uri;
+            if (uri is null || (!uri.IsAbsoluteUri && !Uri.TryCreate(link.BaseUri, uri, out uri)))
+                continue;
+
+            if (link.RelationshipType is "alternate" or null or "")
+                return uri;
+            fallback ??= uri;
+        }
+        return fallback;
     }
 
     private static DateTimeOffset? ReadDate(Func<DateTimeOffset> read)

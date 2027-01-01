@@ -159,6 +159,51 @@ public class MergerTests
     }
 
     [Fact]
+    public void Atom_skips_unresolved_links_before_preferring_articles_over_other_absolute_links()
+    {
+        using var reader = XmlReader.Create(new StringReader("""
+            <feed xmlns="http://www.w3.org/2005/Atom">
+              <entry><title>First</title>
+                <link rel="alternate" href="post" />
+                <link rel="self" href="https://example.com/first" />
+              </entry>
+              <entry><title>Second</title>
+                <link href="post" />
+                <link rel="self" href="https://api.example.org/second" />
+                <link rel="alternate" href="https://example.org/second" />
+              </entry>
+            </feed>
+            """));
+        var atom = SyndicationFeed.Load(reader);
+
+        var result = new FeedMerger(BaseConfig()).Merge(new[] { MakeFeed("Atom", atom.Items.ToArray()) });
+
+        Assert.Equal(2, result.ItemsOut);
+        var links = result.Feed.Items.Select(i => Assert.Single(i.Links).Uri.AbsoluteUri).ToList();
+        Assert.Contains("https://example.com/first", links);
+        Assert.Contains("https://example.org/second", links);
+    }
+
+    [Fact]
+    public void Unresolved_links_fall_back_to_title_deduplication_across_feeds()
+    {
+        static SyndicationItem RelativeItem(string title, string path)
+        {
+            var item = MakeItem(title, null, null, "");
+            item.Links.Add(new SyndicationLink(new Uri(path, UriKind.Relative)));
+            return item;
+        }
+        var first = MakeFeed("A", RelativeItem("First", "post"));
+        var second = MakeFeed("B", RelativeItem("Second", "post"), RelativeItem("First", "other"));
+
+        var result = new FeedMerger(BaseConfig()).Merge(new[] { first, second });
+
+        Assert.Equal(2, result.ItemsOut);
+        Assert.Contains(result.Feed.Items, i => i.Title.Text == "Second");
+        Assert.All(result.Feed.Items, i => Assert.Empty(i.Links));
+    }
+
+    [Fact]
     public void Large_max_age_does_not_underflow_the_calendar()
     {
         var config = BaseConfig();

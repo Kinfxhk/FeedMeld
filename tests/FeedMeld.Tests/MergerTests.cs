@@ -184,13 +184,18 @@ public class MergerTests
         Assert.Contains("https://example.org/second", links);
     }
 
-    [Fact]
-    public void Unresolved_links_fall_back_to_title_deduplication_across_feeds()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("../blog/")]
+    public void Unresolved_links_fall_back_to_title_deduplication_across_feeds(string? basePath)
     {
-        static SyndicationItem RelativeItem(string title, string path)
+        SyndicationItem RelativeItem(string title, string path)
         {
             var item = MakeItem(title, null, null, "");
-            item.Links.Add(new SyndicationLink(new Uri(path, UriKind.Relative)));
+            item.Links.Add(new SyndicationLink(new Uri(path, UriKind.Relative))
+            {
+                BaseUri = basePath is null ? null : new Uri(basePath, UriKind.Relative),
+            });
             return item;
         }
         var first = MakeFeed("A", RelativeItem("First", "post"));

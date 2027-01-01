@@ -112,7 +112,10 @@ public sealed class FeedMerger
         foreach (var link in item.Links)
         {
             var uri = link.Uri;
-            if (uri is null || (!uri.IsAbsoluteUri && !Uri.TryCreate(link.BaseUri, uri, out uri)))
+            if (uri is null)
+                continue;
+            if (!uri.IsAbsoluteUri &&
+                (link.BaseUri is not { IsAbsoluteUri: true } baseUri || !Uri.TryCreate(baseUri, uri, out uri)))
                 continue;
 
             if (link.RelationshipType is "alternate" or null or "")

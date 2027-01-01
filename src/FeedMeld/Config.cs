@@ -25,8 +25,12 @@ public sealed class Config
         var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
         try
         {
-            Config? config = JsonSerializer.Deserialize<Config>(json, options);
-            return config ?? throw new ConfigException("config is empty");
+            var config = JsonSerializer.Deserialize<Config>(json, options)
+                ?? throw new ConfigException("config is empty");
+            config.Feeds ??= [];
+            config.Include ??= [];
+            config.Exclude ??= [];
+            return config;
         }
         catch (JsonException ex)
         {
@@ -44,5 +48,7 @@ public sealed class Config
             throw new ConfigException("'maxAgeDays' must be >= 0");
         if ((Feeds is null || Feeds.Count == 0) && string.IsNullOrWhiteSpace(Opml))
             throw new ConfigException("no sources: set 'feeds' and/or 'opml'");
+        if (Feeds?.Any(string.IsNullOrWhiteSpace) == true)
+            throw new ConfigException("'feeds' must not contain null or blank locations");
     }
 }

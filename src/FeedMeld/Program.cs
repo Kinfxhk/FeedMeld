@@ -31,7 +31,7 @@ public static class Program
             // config (exit 1) before any network work.
             var merger = new FeedMerger(config);
 
-            var loader = new FeedLoader();
+            using var loader = new FeedLoader();
             List<FeedSource> sources = loader.BuildSources(config, configDir, Console.Error);
 
             var loaded = new List<LoadedFeed>();

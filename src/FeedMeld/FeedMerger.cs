@@ -1,5 +1,6 @@
 using System.ServiceModel.Syndication;
 using System.Text.RegularExpressions;
+using System.Xml;
 
 namespace FeedMeld;
 
@@ -95,17 +96,32 @@ public sealed class FeedMerger
         if (summary.Length == 0 && item.Content is TextSyndicationContent tc && tc.Text is not null)
             summary = tc.Text;
 
-        var link = item.Links.FirstOrDefault();
-        string linkStr = link?.Uri?.ToString() ?? string.Empty;
+        var link = item.Links.FirstOrDefault(l => l.Uri is not null && l.RelationshipType is "alternate" or null or "")
+            ?? item.Links.FirstOrDefault();
+        var uri = link?.BaseUri?.IsAbsoluteUri == true ? link.GetAbsoluteUri() : link?.Uri;
 
         return new FeedEntry
         {
             Title = item.Title?.Text ?? string.Empty,
-            Link = linkStr,
+            Link = uri?.ToString() ?? string.Empty,
             Summary = summary,
             SourceTitle = sourceTitle,
-            Date = item.PublishDate == default ? null : item.PublishDate,
+            Date = ReadDate(() => item.PublishDate) ?? ReadDate(() => item.LastUpdatedTime),
         };
+    }
+
+    private static DateTimeOffset? ReadDate(Func<DateTimeOffset> read)
+    {
+        // SyndicationItem defers malformed date errors until the property is read.
+        try
+        {
+            var date = read();
+            return date == default ? null : date;
+        }
+        catch (XmlException)
+        {
+            return null;
+        }
     }
 
     private bool PassesFilters(FeedEntry e)
@@ -119,12 +135,8 @@ public sealed class FeedMerger
         if (_exclude.Any(r => r.IsMatch(haystack)))
             return false;
 
-        if (e.Date.HasValue)
-        {
-            var cutoff = DateTimeOffset.UtcNow.AddDays(-_maxAgeDays);
-            if (e.Date.Value < cutoff)
-                return false;
-        }
+        if (e.Date.HasValue && (DateTimeOffset.UtcNow - e.Date.Value).TotalDays > _maxAgeDays)
+            return false;
 
         return true;
     }

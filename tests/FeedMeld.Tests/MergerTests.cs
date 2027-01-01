@@ -1,4 +1,5 @@
 using System.ServiceModel.Syndication;
+using System.Xml;
 
 namespace FeedMeld.Tests;
 
@@ -92,6 +93,79 @@ public class MergerTests
         Assert.Contains(result.Feed.Items, i => i.Title.Text == "New");
         Assert.Contains(result.Feed.Items, i => i.Title.Text == "Undated");
         Assert.DoesNotContain(result.Feed.Items, i => i.Title.Text == "Old");
+    }
+
+    [Fact]
+    public void Bad_rss_date_does_not_abort_other_items_or_feeds()
+    {
+        using var reader = XmlReader.Create(new StringReader("""
+            <rss version="2.0"><channel><title>RSS</title>
+              <item><title>Broken date</title><pubDate>not a date</pubDate></item>
+              <item><title>Sibling</title></item>
+            </channel></rss>
+            """));
+        var rss = SyndicationFeed.Load(reader);
+        var other = MakeFeed("Other", MakeItem("Other item", null, null, "x"));
+
+        var result = new FeedMerger(BaseConfig()).Merge(new[] { MakeFeed("RSS", rss.Items.ToArray()), other });
+
+        Assert.Equal(3, result.ItemsOut);
+        Assert.Equal(default, result.Feed.Items.Single(i => i.Title.Text == "Broken date").PublishDate);
+    }
+
+    [Fact]
+    public void Atom_uses_updated_when_published_is_missing_or_invalid()
+    {
+        var recent = new DateTimeOffset(DateTime.UtcNow.Date.AddDays(-1));
+        var old = recent.AddDays(-60);
+        using var reader = XmlReader.Create(new StringReader($"""
+            <feed xmlns="http://www.w3.org/2005/Atom">
+              <entry><title>Recent</title><updated>{recent:O}</updated></entry>
+              <entry><title>Old</title><updated>{old:O}</updated></entry>
+              <entry><title>Published first</title><published>{old:O}</published><updated>{recent:O}</updated></entry>
+              <entry><title>Fallback</title><published>invalid</published><updated>{recent.AddDays(-1):O}</updated></entry>
+              <entry><title>Undated</title><updated>invalid</updated></entry>
+            </feed>
+            """));
+        var atom = SyndicationFeed.Load(reader);
+
+        var result = new FeedMerger(BaseConfig()).Merge(new[] { MakeFeed("Atom", atom.Items.ToArray()) });
+
+        Assert.Collection(result.Feed.Items,
+            first => Assert.Equal(recent, first.PublishDate),
+            second => Assert.Equal(recent.AddDays(-1), second.PublishDate),
+            last => Assert.Equal("Undated", last.Title.Text));
+    }
+
+    [Fact]
+    public void Atom_prefers_article_links_and_resolves_xml_base_before_deduplication()
+    {
+        using var reader = XmlReader.Create(new StringReader("""
+            <feed xmlns="http://www.w3.org/2005/Atom" xml:base="https://example.com/blog/">
+              <entry><title>Post</title>
+                <link rel="self" href="https://api.example.com/entry/1" />
+                <link rel="alternate" href="post" />
+              </entry>
+              <entry><title>Duplicate</title><link href="https://example.com/blog/post" /></entry>
+            </feed>
+            """));
+        var atom = SyndicationFeed.Load(reader);
+
+        var result = new FeedMerger(BaseConfig()).Merge(new[] { MakeFeed("Atom", atom.Items.ToArray()) });
+
+        var item = Assert.Single(result.Feed.Items);
+        Assert.Equal("Post", item.Title.Text);
+        Assert.Equal("https://example.com/blog/post", Assert.Single(item.Links).Uri.AbsoluteUri);
+    }
+
+    [Fact]
+    public void Large_max_age_does_not_underflow_the_calendar()
+    {
+        var config = BaseConfig();
+        config.MaxAgeDays = int.MaxValue;
+        var feed = MakeFeed("News", MakeItem("Item", null, DateTimeOffset.UtcNow.AddDays(-60), "x"));
+
+        Assert.Single(new FeedMerger(config).Merge(new[] { feed }).Feed.Items);
     }
 
     [Fact]

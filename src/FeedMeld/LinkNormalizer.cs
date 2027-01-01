@@ -41,6 +41,7 @@ public static class LinkNormalizer
                 sb.Append('?').Append(string.Join('&', kept));
         }
 
+        sb.Append(uri.Fragment);
         return sb.ToString();
     }
 

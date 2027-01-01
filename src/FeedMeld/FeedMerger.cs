@@ -1,5 +1,6 @@
 using System.ServiceModel.Syndication;
 using System.Text.RegularExpressions;
+using System.Xml;
 
 namespace FeedMeld;
 
@@ -95,17 +96,47 @@ public sealed class FeedMerger
         if (summary.Length == 0 && item.Content is TextSyndicationContent tc && tc.Text is not null)
             summary = tc.Text;
 
-        var link = item.Links.FirstOrDefault();
-        string linkStr = link?.Uri?.ToString() ?? string.Empty;
-
         return new FeedEntry
         {
             Title = item.Title?.Text ?? string.Empty,
-            Link = linkStr,
+            Link = SelectLink(item)?.AbsoluteUri ?? string.Empty,
             Summary = summary,
             SourceTitle = sourceTitle,
-            Date = item.PublishDate == default ? null : item.PublishDate,
+            Date = ReadDate(() => item.PublishDate) ?? ReadDate(() => item.LastUpdatedTime),
         };
+    }
+
+    private static Uri? SelectLink(SyndicationItem item)
+    {
+        Uri? fallback = null;
+        foreach (var link in item.Links)
+        {
+            var uri = link.Uri;
+            if (uri is null)
+                continue;
+            if (!uri.IsAbsoluteUri &&
+                (link.BaseUri is not { IsAbsoluteUri: true } baseUri || !Uri.TryCreate(baseUri, uri, out uri)))
+                continue;
+
+            if (link.RelationshipType is "alternate" or null or "")
+                return uri;
+            fallback ??= uri;
+        }
+        return fallback;
+    }
+
+    private static DateTimeOffset? ReadDate(Func<DateTimeOffset> read)
+    {
+        // SyndicationItem defers malformed date errors until the property is read.
+        try
+        {
+            var date = read();
+            return date == default ? null : date;
+        }
+        catch (XmlException)
+        {
+            return null;
+        }
     }
 
     private bool PassesFilters(FeedEntry e)
@@ -119,12 +150,8 @@ public sealed class FeedMerger
         if (_exclude.Any(r => r.IsMatch(haystack)))
             return false;
 
-        if (e.Date.HasValue)
-        {
-            var cutoff = DateTimeOffset.UtcNow.AddDays(-_maxAgeDays);
-            if (e.Date.Value < cutoff)
-                return false;
-        }
+        if (e.Date.HasValue && (DateTimeOffset.UtcNow - e.Date.Value).TotalDays > _maxAgeDays)
+            return false;
 
         return true;
     }

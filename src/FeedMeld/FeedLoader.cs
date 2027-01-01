@@ -22,7 +22,7 @@ public sealed class LoadedFeed
     public List<SyndicationItem> Items { get; } = new();
 }
 
-public sealed class FeedLoader
+public sealed class FeedLoader : IDisposable
 {
     private readonly HttpClient _http;
 
@@ -31,6 +31,8 @@ public sealed class FeedLoader
         _http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("FeedMeld/1.0");
     }
+
+    public void Dispose() => _http.Dispose();
 
     public static bool IsUrl(string s)
         => s.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
@@ -83,8 +85,9 @@ public sealed class FeedLoader
     {
         try
         {
-            using var stream = source.IsUrl
-                ? await _http.GetStreamAsync(source.Location)
+            // GetStreamAsync completes at the headers, leaving body reads outside the timeout.
+            using Stream stream = source.IsUrl
+                ? new MemoryStream(await _http.GetByteArrayAsync(source.Location), writable: false)
                 : File.OpenRead(source.Location);
             using var reader = XmlReader.Create(stream);
             var feed = SyndicationFeed.Load(reader);

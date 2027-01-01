@@ -29,6 +29,16 @@ public class LinkNormalizerTests
     }
 
     [Fact]
+    public void Keeps_distinct_fragment_routes_after_stripping_tracking_parameters()
+    {
+        var first = LinkNormalizer.Normalize("https://example.com/?utm_source=rss#/stories/1");
+        var second = LinkNormalizer.Normalize("https://example.com/#/stories/2");
+
+        Assert.Equal("https://example.com/#/stories/1", first);
+        Assert.NotEqual(first, second);
+    }
+
+    [Fact]
     public void Empty_link_normalizes_to_empty()
     {
         Assert.Equal(string.Empty, LinkNormalizer.Normalize(string.Empty));
